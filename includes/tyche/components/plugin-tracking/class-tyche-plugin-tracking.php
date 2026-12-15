@@ -147,8 +147,8 @@ if ( ! class_exists( 'Tyche_Plugin_Tracking' ) ) {
 		 * Called when the dismiss icon is clicked on the notice.
 		 */
 		public function dismiss_notice() {
-			$nonce = $_POST['tracking_notice'];//phpcs:ignore
-			if ( is_user_logged_in() && current_user_can( 'manage_options' ) && wp_verify_nonce( $nonce, 'tracking_notice' ) ) {
+			$nonce = isset( $_POST['tracking_notice'] ) ? sanitize_text_field( wp_unslash( $_POST['tracking_notice'] ) ) : '';
+			if ( is_user_logged_in() && current_user_can( 'manage_woocommerce' ) && wp_verify_nonce( $nonce, 'tracking_notice' ) ) {
 				update_option( $this->plugin_short_name . '_allow_tracking', 'dismissed' );
 				$this->send_tracking_data();
 			}
@@ -220,7 +220,8 @@ if ( ! class_exists( 'Tyche_Plugin_Tracking' ) ) {
 		 */
 		public function init_tracker() {
 
-			if ( ! isset( $_GET[ $this->plugin_short_name . '_tracker_nonce' ] ) ) {
+			// Only store managers (manage_woocommerce: Administrators, Shop Managers) may change tracking consent.
+			if ( ! isset( $_GET[ $this->plugin_short_name . '_tracker_nonce' ] ) || ! current_user_can( 'manage_woocommerce' ) ) {
 				return;
 			}
 
@@ -239,6 +240,11 @@ if ( ! class_exists( 'Tyche_Plugin_Tracking' ) ) {
 		 * Displays the HTML template for displaying the prompt for enabling tracking.
 		 */
 		public function display_tracker_html_template() {
+
+			// The opt-in banner (and its nonce links) is shown only to users with manage_woocommerce.
+			if ( ! current_user_can( 'manage_woocommerce' ) ) {
+				return;
+			}
 
 			$current_screen = get_current_screen();
 
