@@ -125,4 +125,54 @@ abstract class Api_Base extends WP_REST_Controller {
 	protected function get_param( array $body, string $key, $default = '' ) {
 		return $body[ $key ] ?? $default;
 	}
+
+	/**
+	 * Prefix used for masked secrets returned by the REST API.
+	 *
+	 * @since 3.0.3
+	 */
+	const SECRET_MASK = '********';
+
+	/**
+	 * Mask a secret so only its last 4 characters are exposed (SEC-007).
+	 *
+	 * @param mixed $value Secret value.
+	 * @return string
+	 * @since 3.0.3
+	 */
+	protected function mask_secret( $value ): string {
+		$value = (string) $value;
+		if ( '' === $value ) {
+			return '';
+		}
+		return self::SECRET_MASK . ( strlen( $value ) > 8 ? substr( $value, -4 ) : '' );
+	}
+
+	/**
+	 * Whether a value is a masked secret sent back by the client.
+	 *
+	 * @param mixed $value Value.
+	 * @return bool
+	 * @since 3.0.3
+	 */
+	protected function is_masked_secret( $value ): bool {
+		return is_string( $value ) && 0 === strpos( $value, self::SECRET_MASK );
+	}
+
+	/**
+	 * Mask every secret inside the settings array before it leaves the server.
+	 *
+	 * @param array $settings Settings.
+	 * @return array
+	 * @since 3.0.3
+	 */
+	protected function mask_settings_secrets( array $settings ): array {
+		if ( isset( $settings['sms']['auth_token'] ) ) {
+			$settings['sms']['auth_token'] = $this->mask_secret( $settings['sms']['auth_token'] );
+		}
+		if ( isset( $settings['license']['key'] ) ) {
+			$settings['license']['key'] = $this->mask_secret( $settings['license']['key'] );
+		}
+		return $settings;
+	}
 }
