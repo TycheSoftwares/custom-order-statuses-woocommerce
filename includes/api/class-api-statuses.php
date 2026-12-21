@@ -121,14 +121,15 @@ class Api_Statuses extends Api_Base {
 
         foreach ( $map as $req_key => $meta_key ) {
             if ( isset( $data[ $req_key ] ) ) {
-                update_post_meta( $post_id, $meta_key, sanitize_text_field( $data[ $req_key ] ) );
+                // Colours must be hex and icons a hex code point; anything else is dropped (SEC-008).
+                $value = 'icon_code' === $req_key
+                    ? cos_sanitize_icon_code( $data[ $req_key ] )
+                    : cos_sanitize_css_color( $data[ $req_key ], '' );
+                update_post_meta( $post_id, $meta_key, $value );
             }
         }
 
-        // Slug
-        if ( isset( $data['slug'] ) ) {
-            update_post_meta( $post_id, 'status_slug', sanitize_key( $data['slug'] ) );
-        }
+        // Slug is set only on create (see create_status()); changing it later would orphan existing orders.
 
         // Stock
         $reduce_stock = '';
@@ -162,6 +163,37 @@ class Api_Statuses extends Api_Base {
             ! empty( $data['sms_enabled'] ) ? 'yes' : '' );
         update_post_meta( $post_id, 'alg_orders_custom_statuses_sms_content',
             sanitize_textarea_field( $data['sms_content'] ?? '' ) );
+    }
+
+    /**
+     * Validate a new status slug (without "wc-" prefix).
+     * WordPress post statuses are limited to 20 chars, so with "wc-" the slug may be at most 17.
+     *
+     * @param string $slug Slug without prefix.
+     * @return \WP_REST_Response|null Error response, or null when valid.
+     */
+    private function validate_slug( string $slug ): ?\WP_REST_Response {
+        if ( '' === $slug ) {
+            return $this->error( 'invalid_slug', __( 'Slug is required.', 'custom-order-statuses-woocommerce' ), 400 );
+        }
+        if ( strlen( $slug ) > 17 ) {
+            return $this->error( 'invalid_slug', __( 'Slug must be 17 characters or fewer.', 'custom-order-statuses-woocommerce' ), 400 );
+        }
+        if ( array_key_exists( 'wc-' . $slug, wc_get_order_statuses() ) ) {
+            return $this->error( 'duplicate_slug', __( 'An order status with this slug already exists.', 'custom-order-statuses-woocommerce' ), 409 );
+        }
+        $existing = get_posts( [
+            'post_type'      => 'custom_order_status',
+            'post_status'    => [ 'publish', 'draft', 'pending', 'private', 'future' ],
+            'posts_per_page' => 1,
+            'fields'         => 'ids',
+            'meta_key'       => 'status_slug', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+            'meta_value'     => $slug,         // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+        ] );
+        if ( ! empty( $existing ) ) {
+            return $this->error( 'duplicate_slug', __( 'A custom status with this slug already exists.', 'custom-order-statuses-woocommerce' ), 409 );
+        }
+        return null;
     }
 
     // ── Endpoints ─────────────────────────────────────────────────────────────
@@ -203,9 +235,14 @@ class Api_Statuses extends Api_Base {
             $post_status = 'publish';
         }
 
-        // Ensure slug has wc- prefix
-        if ( strpos( $slug, 'wc-' ) !== 0 ) {
-            $slug = $slug;
+        // Slugs are stored without the "wc-" prefix; it is added when the status is registered.
+        if ( 0 === strpos( $slug, 'wc-' ) ) {
+            $slug = substr( $slug, 3 );
+        }
+
+        $slug_error = $this->validate_slug( $slug );
+        if ( $slug_error ) {
+            return $slug_error;
         }
 
         $post_id = wp_insert_post( [

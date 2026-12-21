@@ -68,7 +68,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\CPT' ) ) {
 						?>
 					</p>
 					<p class="submit" style="margin: -10px 0 10px 10px;">
-						<a class="button-primary button button-large" id="cos-pro-import" href="edit.php?post_type=custom_order_status&action=custom_post_type"><?php esc_html_e( 'Update Now', 'custom-order-statuses-woocommerce' ); ?></a>
+						<a class="button-primary button button-large" id="cos-pro-import" href="<?php echo esc_url( wp_nonce_url( admin_url( 'edit.php?post_type=custom_order_status&action=custom_post_type' ), 'cos_import_legacy_statuses' ) ); ?>"><?php esc_html_e( 'Update Now', 'custom-order-statuses-woocommerce' ); ?></a>
 					</p>
 				</div>
 			</div>
@@ -83,7 +83,15 @@ if ( ! class_exists( __NAMESPACE__ . '\\CPT' ) ) {
 		 * @author  Tyche Softwares
 		 */
 		public function cos_custom_order_script_status_check() {
-			if ( isset( $_REQUEST['action'] ) && 'custom_post_type' === $_REQUEST['action'] ) { // phpcs:ignore
+			$is_import_request = ! wp_doing_ajax() && isset( $_GET['action'] ) && 'custom_post_type' === $_GET['action']; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+			if ( $is_import_request ) {
+				// Only an authorised user with a valid nonce may run the import (SEC-002).
+				if ( ! current_user_can( 'manage_woocommerce' ) ) {
+					wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'custom-order-statuses-woocommerce' ), 403 );
+				}
+				check_admin_referer( 'cos_import_legacy_statuses' );
+
 				// Get all custom order statues.
 				$statuses = function_exists( 'alg_get_custom_order_statuses' ) ? alg_get_custom_order_statuses() : array();
 
@@ -94,7 +102,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\CPT' ) ) {
 						$custom_status = substr( $key, 3 );
 						$data          = $this->get_data_order_status( $custom_status );
 						if ( ! empty( $data ) ) {
-							$this->alg_insert_custom_status( $value, $custom_status, $data );
+							$this->cos_insert_custom_status( $value, $custom_status, $data );
 						}
 					}
 				}
@@ -193,20 +201,49 @@ if ( ! class_exists( __NAMESPACE__ . '\\CPT' ) ) {
 			$args = array(
 				'labels'             => $labels,
 				'description'        => __( 'Description.', 'custom-order-statuses-woocommerce' ),
-				'public'             => true,
-				'publicly_queryable' => true,
-				'show_ui'            => true,
-				'show_in_menu'       => false,
-				'query_var'          => true,
-				'rewrite'            => array( 'slug' => 'custom_order_status' ),
-				'capability_type'    => 'post',
-				'has_archive'        => true,
-				'hierarchical'       => false,
-				'menu_position'      => null,
-				'supports'           => array( 'title' ),
+				// Statuses are store configuration: not public (SEC-006).
+				'public'              => false,
+				'publicly_queryable'  => false,
+				'exclude_from_search' => true,
+				'show_ui'             => true,
+				'show_in_menu'        => false,
+				'show_in_nav_menus'   => false,
+				'show_in_rest'        => false,
+				'query_var'           => false,
+				'rewrite'             => false,
+				'has_archive'         => false,
+				'hierarchical'        => false,
+				'menu_position'       => null,
+				'supports'            => array( 'title' ),
+				// Only WooCommerce managers may create, edit or delete statuses (SEC-004).
+				'capability_type'     => 'custom_order_status',
+				'map_meta_cap'        => false,
+				'capabilities'        => array(
+					'edit_post'              => 'manage_woocommerce',
+					'read_post'              => 'manage_woocommerce',
+					'delete_post'            => 'manage_woocommerce',
+					'edit_posts'             => 'manage_woocommerce',
+					'edit_others_posts'      => 'manage_woocommerce',
+					'edit_private_posts'     => 'manage_woocommerce',
+					'edit_published_posts'   => 'manage_woocommerce',
+					'publish_posts'          => 'manage_woocommerce',
+					'read_private_posts'     => 'manage_woocommerce',
+					'delete_posts'           => 'manage_woocommerce',
+					'delete_private_posts'   => 'manage_woocommerce',
+					'delete_published_posts' => 'manage_woocommerce',
+					'delete_others_posts'    => 'manage_woocommerce',
+					'create_posts'           => 'manage_woocommerce',
+					'read'                   => 'read',
+				),
 			);
 
 			register_post_type( 'custom_order_status', $args );
+
+			// One-time flush so the old public /custom_order_status/ rewrite rules are removed.
+			if ( 'yes' !== get_option( 'cos_cpt_private_rewrite_flushed' ) ) {
+				flush_rewrite_rules( false );
+				update_option( 'cos_cpt_private_rewrite_flushed', 'yes' );
+			}
 		}
 
 		/**
@@ -236,7 +273,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\CPT' ) ) {
 		 */
 		public function cos_insert_custom_status( $name, $custom_slug, $data ) {
 			global $wpdb;
-			$post_id = $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM $wpdb->postmeta WHERE meta_key='slug' AND meta_value='%s' LIMIT 1", $custom_slug ) ); // phpcs:ignore
+			$post_id = $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM $wpdb->postmeta WHERE meta_key='slug' AND meta_value=%s LIMIT 1", $custom_slug ) ); // phpcs:ignore
 			if ( ! $post_id ) {
 				$post    = array(
 					'post_content' => '',
@@ -248,10 +285,15 @@ if ( ! class_exists( __NAMESPACE__ . '\\CPT' ) ) {
 				);
 				$post_id = wp_insert_post( $post, true );
 
+				if ( is_wp_error( $post_id ) || ! $post_id ) {
+					return;
+				}
+
 				update_post_meta( $post_id, 'slug', $custom_slug );
-				update_post_meta( $post_id, 'color', $data['color'] );
-				update_post_meta( $post_id, 'content', $data['content'] );
-				update_post_meta( $post_id, 'text_color', $data['text_color'] );
+				update_post_meta( $post_id, 'status_slug', $custom_slug );
+				update_post_meta( $post_id, 'color', $data['color'] ?? '' );
+				update_post_meta( $post_id, 'content', $data['content'] ?? '' );
+				update_post_meta( $post_id, 'text_color', $data['text_color'] ?? '' );
 			}
 		}
 	}

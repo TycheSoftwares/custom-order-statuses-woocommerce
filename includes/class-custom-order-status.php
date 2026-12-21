@@ -13,7 +13,6 @@
 
 namespace TycheSoftwares\CustomOrderStatus\Lite;
 
-use WP_Query;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -62,7 +61,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
 		 * @var   string
 		 * @since 1.0.0
 		 */
-		public $plugin_version = '3.0.2';
+		public $plugin_version = '3.1.0';
 
         /**
          * Minimum version of WordPress required.
@@ -77,6 +76,13 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
          * @var string
          */
         private static $php_version = '7.0';
+
+        /**
+         * Messages for unmet requirements.
+         *
+         * @var array
+         */
+        private static $requirement_messages = array();
 
         /**
          * Slug.
@@ -152,7 +158,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
          * @since 1.0.0
          */
         public function __clone() {
-            _doing_it_wrong( __FUNCTION__, esc_html__( 'Not allowed.', 'product-input-fields-for-woocommerce' ), '1.0' );
+            _doing_it_wrong( __FUNCTION__, esc_html__( 'Not allowed.', 'custom-order-statuses-woocommerce' ), '1.0' );
         }
 
         /**
@@ -161,7 +167,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
          * @since 1.0.0
          */
         public function __wakeup() {
-            _doing_it_wrong( __FUNCTION__, esc_html__( 'Not allowed.', 'product-input-fields-for-woocommerce' ), '1.0' );
+            _doing_it_wrong( __FUNCTION__, esc_html__( 'Not allowed.', 'custom-order-statuses-woocommerce' ), '1.0' );
         }
 
         /**
@@ -173,7 +179,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
 
             add_action( 'alg_cos_order_status_notify', array( __CLASS__, 'alg_cos_order_status_notify_event_func' ), PHP_INT_MAX );
 
-            self::handle_localization();
+            add_action( 'init', array( __CLASS__, 'handle_localization' ) );
 
             /**
              * Define Constants.
@@ -258,10 +264,10 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
          * @version 1.1.3
          * @since   1.1.3
          */
-        private function handle_localization() {
-            $domain = 'custom-order-status-for-woocommerce';
+        public static function handle_localization() {
+            $domain = 'custom-order-statuses-woocommerce';
             $locale = apply_filters( 'plugin_locale', get_locale(), $domain );
-            $loaded = load_textdomain( $domain, trailingslashit( WP_LANG_DIR ) . 'plugins/' . $domain . '-pro/custom-order-statuses-woocommerce-' . $locale . '.mo' );
+            $loaded = load_textdomain( $domain, trailingslashit( WP_LANG_DIR ) . 'plugins/' . $domain . '-' . $locale . '.mo' );
             if ( $loaded ) {
                 return $loaded;
             } else {
@@ -281,28 +287,53 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
             // Check WordPress version.
             if ( version_compare( get_bloginfo( 'version' ), self::$wordpress_version, '<' ) ) {
                 /* translators: 1. Plugin Name, 2. WordPress Version */
-                $messages[] = sprintf( esc_html__( 'You are using an outdated version of WordPress. %1$s requires WP version %2$s or higher.', 'product-input-fields-for-woocommerce' ), self::$plugin_name, self::$wordpress_version );
+                $messages[] = sprintf( esc_html__( 'You are using an outdated version of WordPress. %1$s requires WP version %2$s or higher.', 'custom-order-statuses-woocommerce' ), self::$plugin_name, self::$wordpress_version );
             }
 
             // Check PHP version.
             if ( version_compare( phpversion(), self::$php_version, '<' ) ) {
                 /* translators: 1. Plugin Name, 2. PHP Version */
-                $messages[] = sprintf( esc_html__( '%1$s requires PHP version %2$s or above. Please update PHP to run this plugin.', 'product-input-fields-for-woocommerce' ), self::$plugin_name, self::$php_version );
+                $messages[] = sprintf( esc_html__( '%1$s requires PHP version %2$s or above. Please update PHP to run this plugin.', 'custom-order-statuses-woocommerce' ), self::$plugin_name, self::$php_version );
             }
 
             // Check WooCommerce.
             if ( ! self::is_woocommerce_active() ) {
                 /* translators: Plugin Name */
-                $messages[] = sprintf( esc_html__( 'WooCommerce not found. %s requires a minimum of WooCommerce v3.3.0.', 'product-input-fields-for-woocommerce' ), self::$plugin_name );
+                $messages[] = sprintf( esc_html__( 'WooCommerce not found. %s requires a minimum of WooCommerce v3.3.0.', 'custom-order-statuses-woocommerce' ), self::$plugin_name );
             }
 
             if ( empty( $messages ) ) {
                 return true;
             }
 
+            self::$requirement_messages = $messages;
             add_action( 'admin_init', array( __CLASS__, 'deactivate' ) );
 
             return false;
+        }
+
+        /**
+         * Deactivates the plugin when requirements are not met and shows why.
+         *
+         * @since 3.1.0
+         */
+        public static function deactivate() {
+            if ( ! current_user_can( 'activate_plugins' ) ) {
+                return;
+            }
+            deactivate_plugins( plugin_basename( COS_PLUGIN_FILE ) );
+            if ( isset( $_GET['activate'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+                unset( $_GET['activate'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+            }
+            $messages = self::$requirement_messages;
+            add_action(
+                'admin_notices',
+                static function () use ( $messages ) {
+                    foreach ( $messages as $message ) {
+                        echo '<div class="notice notice-error"><p>' . esc_html( $message ) . '</p></div>';
+                    }
+                }
+            );
         }
 
         /**
@@ -390,7 +421,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
 					$interval = $int_time * 3600 * 24 * 7;
 					break;
 				case 'months':
-					$interval = $int_time * 3600 * 24 * 7 * 30;
+					$interval = $int_time * 3600 * 24 * 30;
 					break;
 				default:
 					$interval = 24 * 3600;
@@ -487,7 +518,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
 						foreach ( $items as $item ) {
 							$product                    = $item->get_product();
 							$product_id                 = $product->get_id();
-							$products_with_title_link[] = '<a href="' . get_permalink( $product_id ) . '">' . get_the_title( $product_id ) . '</a>';
+							$products_with_title_link[] = '<a href="' . esc_url( get_permalink( $product_id ) ) . '">' . esc_html( get_the_title( $product_id ) ) . '</a>';
 						}
 					}
 
@@ -531,17 +562,11 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
 					);
 
 					if ( strpos( $email_content, '{custom_field_' ) !== false ) {
-						foreach ( $order->get_meta_data() as $key => $value ) {
-							$order_meta_data = $value->get_data();
-							$meta_key        = $order_meta_data['key'];
-							$meta_data[]     = array(
-								'{custom_field_' . $meta_key . '}' => get_post_meta( $order_id, $meta_key, true ),
-							);
-						}
-						if ( ! empty( $meta_data ) && is_array( $meta_data ) ) {
-							foreach ( $meta_data as $meta_key ) {
+						foreach ( $order->get_meta_data() as $meta ) {
+							$meta_value = $meta->value;
+							if ( is_scalar( $meta_value ) ) {
 								// Will replace the meta key shortcode with their respective meta values.
-								$replaced_values = array_merge( $replaced_values, $meta_key );
+								$replaced_values[ '{custom_field_' . $meta->key . '}' ] = (string) $meta_value;
 							}
 						}
 					}
@@ -552,10 +577,9 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
 					);
 					// Final processing.
 					$email_address = ( '' === $email_address ? get_option( 'admin_email' ) : str_replace( array_keys( $email_replaced_values ), $email_replaced_values, $email_address ) );
-					$email_subject = do_shortcode( str_replace( array_keys( $replaced_values ), $replaced_values, $email_subject ) );
-					$email_heading = do_shortcode( str_replace( array_keys( $replaced_values ), $replaced_values, $email_heading ) );
-					$cos_core      = new Hooks();
-					$email_content = do_shortcode( str_replace( array_keys( $replaced_values ), $replaced_values, $cos_core->wrap_in_wc_email_template( $email_content, $email_heading ) ) );
+					$email_parts   = Hooks::cos_build_email_parts( $email_subject, $email_heading, $email_content, $replaced_values );
+					$email_subject = $email_parts['subject'];
+					$email_content = $email_parts['content'];
 					// Send mail.
 					if ( $alg_send_emails ) {
 						wc_mail( $email_address, $email_subject, $email_content );
@@ -658,25 +682,24 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
 			}
 			do_action( 'cos_deactivate' );
 			if ( Hooks::cos_get_setting( 'general', 'enable_fallback', false ) ) {
-				$alg_orders_custom_statuses_array = alg_get_custom_order_statuses_from_cpt();
-				$fallback_status                  = Hooks::cos_get_setting( 'general', 'fallback_delete_status', 'on-hold' );
-				foreach ( $alg_orders_custom_statuses_array as $slug => $alg_orders_custom_status ) {
-					$custom_statuses_slug[] = $slug;
-				}
-				$st          = $custom_statuses_slug;
-				$args_orders = array(
-					'post_type'   => 'shop_order',
-					'post_status' => $st,
-					'offset'      => 0,
-					'fields'      => 'ids',
-				);
-				$loop_orders = new WP_Query( $args_orders );
-				if ( ! $loop_orders->have_posts() ) {
+				$custom_statuses = array_keys( alg_get_custom_order_statuses_from_cpt( true ) );
+				$fallback_status = Hooks::cos_get_setting( 'general', 'fallback_delete_status', 'on-hold' );
+				if ( empty( $custom_statuses ) || empty( $fallback_status ) ) {
 					return;
 				}
-				foreach ( $loop_orders->posts as $order_id ) {
+				// wc_get_orders() works with both HPOS and legacy post storage.
+				$order_ids = wc_get_orders(
+					array(
+						'status' => $custom_statuses,
+						'limit'  => -1,
+						'return' => 'ids',
+					)
+				);
+				foreach ( $order_ids as $order_id ) {
 					$order = wc_get_order( $order_id );
-					$order->update_status( $fallback_status );
+					if ( $order ) {
+						$order->update_status( $fallback_status );
+					}
 				}
 			}
 		}

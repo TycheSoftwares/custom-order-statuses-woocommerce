@@ -82,6 +82,7 @@ function cos_delete_blog_data( $blog_id = 0, $prefix = '' ) {
 		'alg_orders_custom_statuses_filters_priority',
 		'edd_license_key_cos',
 		'alg_orders_custom_statuses_array',
+		'cos_cpt_private_rewrite_flushed',
 	);
 
 	foreach ( $legacy_options as $opt ) {

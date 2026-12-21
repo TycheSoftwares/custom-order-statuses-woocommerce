@@ -252,3 +252,31 @@ if ( ! function_exists( 'cos_lite_convert_number' ) ) {
 	}
 
 }
+
+if ( ! function_exists( 'cos_sanitize_css_color' ) ) {
+	/**
+	 * Return a safe CSS hex colour (#rgb, #rrggbb or #rrggbbaa) or the default.
+	 *
+	 * @param mixed  $color   Colour value.
+	 * @param string $default Fallback value.
+	 * @return string
+	 * @since 3.1.0
+	 */
+	function cos_sanitize_css_color( $color, $default = '' ) {
+		$color = trim( (string) $color );
+		return preg_match( '/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $color ) ? $color : $default;
+	}
+}
+
+if ( ! function_exists( 'cos_sanitize_icon_code' ) ) {
+	/**
+	 * Return a Font Awesome unicode code point (hex only, e.g. "f466").
+	 *
+	 * @param mixed $code Icon code.
+	 * @return string
+	 * @since 3.1.0
+	 */
+	function cos_sanitize_icon_code( $code ) {
+		return substr( preg_replace( '/[^0-9a-fA-F]/', '', (string) $code ), 0, 6 );
+	}
+}

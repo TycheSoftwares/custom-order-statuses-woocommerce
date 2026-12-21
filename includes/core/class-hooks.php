@@ -220,7 +220,7 @@ class Hooks {
 
 		wp_register_script(
 			'tyche',
-			plugins_url() . '/custom-order-statuses-woocommerce/assets/js/tyche.js',
+			COS_PLUGIN_URL . 'assets/js/tyche.js',
 			array( 'jquery' ),
 			COS_VERSION,
 			true
@@ -270,51 +270,39 @@ class Hooks {
 			update_option( 'alg_cos_po_notify_emails_start_date', gmdate( 'Y-m-d' ) );
 		}
 
-		// Admin email interval is now saved via REST to cos_pro_settings.
-			// Re-schedule cron whenever settings are saved on our tab.
-			$settings   = get_option( 'cos_pro_settings', [] );
-			$int_time   = $settings['admin_email']['interval_time'] ?? 1;
-			$int_period = $settings['admin_email']['interval']      ?? 'days';
-			if ( ! empty( $int_time ) && ! empty( $int_period ) ) { //phpcs:ignore
-			$schedule_key = 'every_' . strtolower( cos_lite_convert_number( $int_time ) ) . '_' . $int_period;
-			$interval     = 0;
-			switch ( $int_period ) {
-				case 'minutes':
-					$interval = $int_time * 60;
-					break;
-				case 'hours':
-					$interval = $int_time * 3600;
-					break;
-				case 'days':
-					$interval = $int_time * 3600 * 24;
-					break;
-				case 'weeks':
-					$interval = $int_time * 3600 * 24 * 7;
-					break;
-				case 'months':
-					$interval = $int_time * 3600 * 24 * 30;
-					break;
-				default:
-					$interval = 24 * 3600;
-			}
-			
-			// Cron job actions.
-			if ( ! as_next_scheduled_action( 'alg_cos_order_status_notify' ) ) {
-				as_schedule_recurring_action( time(), $interval, 'alg_cos_order_status_notify' );
-			} else {
-				wp_clear_scheduled_hook( 'alg_cos_order_status_notify' );
-				as_unschedule_action( 'alg_cos_order_status_notify' );
-				as_schedule_recurring_action( time(), $interval, 'alg_cos_order_status_notify' );
-			}
-
-			// Update scheduled event from day to hourly.
-			if ( ! wp_next_scheduled( 'alg_cos_order_status_notify' ) ) {
-				wp_schedule_event( time(), $interval, 'alg_cos_order_status_notify' );
-			} else {
-				wp_clear_scheduled_hook( 'alg_cos_order_status_notify' );
-				wp_schedule_event( time(), $interval, 'alg_cos_order_status_notify' );
-			}
+		// Remove any legacy WP-Cron event; Action Scheduler is the only scheduler now.
+		wp_clear_scheduled_hook( 'alg_cos_order_status_notify' );
+		if ( function_exists( 'as_unschedule_all_actions' ) ) {
+			as_unschedule_all_actions( 'alg_cos_order_status_notify' );
 		}
+
+		if ( ! $admin_email_enabled || ! function_exists( 'as_schedule_recurring_action' ) ) {
+			return;
+		}
+
+		$int_time   = absint( self::cos_get_setting( 'admin_email', 'interval_time', 1 ) );
+		$int_period = self::cos_get_setting( 'admin_email', 'interval', 'days' );
+		if ( $int_time < 1 ) {
+			$int_time = 1;
+		}
+		switch ( $int_period ) {
+			case 'minutes':
+				$interval = $int_time * MINUTE_IN_SECONDS;
+				break;
+			case 'hours':
+				$interval = $int_time * HOUR_IN_SECONDS;
+				break;
+			case 'weeks':
+				$interval = $int_time * WEEK_IN_SECONDS;
+				break;
+			case 'months':
+				$interval = $int_time * MONTH_IN_SECONDS;
+				break;
+			case 'days':
+			default:
+				$interval = $int_time * DAY_IN_SECONDS;
+		}
+		as_schedule_recurring_action( time(), $interval, 'alg_cos_order_status_notify' );
 	}
 
 	/**
@@ -847,7 +835,17 @@ class Hooks {
 
 		// For the emails set at a global level.
 		if ( 'yes' === $is_global_emails_enabled ) {
-			if ( in_array( 'wc-' . $status_to, $emails_statuses, true ) || ( empty( $emails_statuses ) && in_array( 'wc-' . $status_to, array_keys( $alg_orders_custom_statuses_array ), true ) ) && in_array( 'wc-' . $status_to, array_keys( $woo_statuses ), true ) ) { // phpcs:ignore
+			// Selected statuses may be stored with or without the "wc-" prefix (UI saves without, migrated data with).
+			$selected_statuses = array_map(
+				static function ( $slug ) {
+					return 'wc-' === substr( $slug, 0, 3 ) ? substr( $slug, 3 ) : $slug;
+				},
+				(array) $emails_statuses
+			);
+			$is_selected_status = empty( $selected_statuses )
+				? isset( $alg_orders_custom_statuses_array[ 'wc-' . $status_to ] )
+				: in_array( $status_to, $selected_statuses, true );
+			if ( $is_selected_status && isset( $woo_statuses[ 'wc-' . $status_to ] ) ) {
 				$alg_send_emails = true;
 				// Options.
 				$email_address     = self::cos_get_setting( 'emails', 'address', '' );
@@ -919,7 +917,7 @@ class Hooks {
 				foreach ( $items as $item ) {
 					$product                    = $item->get_product();
 					$product_id                 = $product->get_id();
-					$products_with_title_link[] = '<a href="' . get_permalink( $product_id ) . '">' . get_the_title( $product_id ) . '</a>';
+					$products_with_title_link[] = '<a href="' . esc_url( get_permalink( $product_id ) ) . '">' . esc_html( get_the_title( $product_id ) ) . '</a>';
 				}
 			}
 
@@ -963,17 +961,11 @@ class Hooks {
 			);
 
 			if ( strpos( $email_content, '{custom_field_' ) !== false ) {
-				foreach ( $order->get_meta_data() as $key => $value ) {
-					$order_meta_data = $value->get_data();
-					$meta_key        = $order_meta_data['key'];
-					$meta_data[]     = array(
-						'{custom_field_' . $meta_key . '}' => get_post_meta( $order_id, $meta_key, true ),
-					);
-				}
-				if ( ! empty( $meta_data ) && is_array( $meta_data ) ) {
-					foreach ( $meta_data as $meta_key ) {
+				foreach ( $order->get_meta_data() as $meta ) {
+					$meta_value = $meta->value;
+					if ( is_scalar( $meta_value ) ) {
 						// Will replace the meta key shortcode with their respective meta values.
-						$replaced_values = array_merge( $replaced_values, $meta_key );
+						$replaced_values[ '{custom_field_' . $meta->key . '}' ] = (string) $meta_value;
 					}
 				}
 			}
@@ -983,9 +975,9 @@ class Hooks {
 			);
 			// Final processing.
 			$email_address = ( '' === $email_address ? get_option( 'admin_email' ) : str_replace( array_keys( $email_replaced_values ), $email_replaced_values, $email_address ) );
-			$email_subject = do_shortcode( str_replace( array_keys( $replaced_values ), $replaced_values, $email_subject ) );
-			$email_heading = do_shortcode( str_replace( array_keys( $replaced_values ), $replaced_values, $email_heading ) );
-			$email_content = do_shortcode( str_replace( array_keys( $replaced_values ), $replaced_values, $this->wrap_in_wc_email_template( $email_content, $email_heading ) ) );
+			$email_parts   = self::cos_build_email_parts( $email_subject, $email_heading, $email_content, $replaced_values );
+			$email_subject = $email_parts['subject'];
+			$email_content = $email_parts['content'];
 			$headers       = array();
 			$headers[]     = 'Content-Type: text/html; charset=UTF-8';
 			$from_name     = wp_specialchars_decode( get_option( 'woocommerce_email_from_name' ), ENT_QUOTES );
@@ -993,10 +985,14 @@ class Hooks {
 			$headers[]     = 'From: ' . $from_name . ' <' . $from_address . '>';
 			$bcc_to        = array();
 			if ( ! empty( $bcc_email_address ) ) {
-				$bcc_to = explode( ', ', $bcc_email_address );
+				$bcc_to = preg_split( '/[\s,;]+/', $bcc_email_address, -1, PREG_SPLIT_NO_EMPTY );
 				if ( ! empty( $bcc_to ) ) {
 					foreach ( $bcc_to as $email ) {
-						$headers[] = 'Bcc: ' . $email;
+						// Only valid addresses become headers; blocks header injection.
+						$email = sanitize_email( $email );
+						if ( is_email( $email ) ) {
+							$headers[] = 'Bcc: ' . $email;
+						}
 					}
 				}
 			}
@@ -1044,6 +1040,58 @@ class Hooks {
 			);
 		}
 		return ob_get_clean();
+	}
+
+	/**
+	 * Build the final subject, heading and wrapped HTML body of a status email.
+	 *
+	 * Shortcodes are expanded on the admin-authored templates only, BEFORE the
+	 * placeholders are replaced, so order data supplied by customers (names,
+	 * addresses, order meta) can never execute shortcodes. Placeholder values
+	 * are escaped for the context they are used in.
+	 *
+	 * @param string $subject Subject template.
+	 * @param string $heading Heading template.
+	 * @param string $content Body template (HTML).
+	 * @param array  $values  Placeholder => value map.
+	 *
+	 * @return array { subject, heading, content }
+	 * @since 3.1.0
+	 */
+	public static function cos_build_email_parts( $subject, $heading, $content, array $values ) {
+		// Placeholders whose values are HTML generated by WooCommerce / this plugin.
+		$html_keys = array( '{order_details}', '{product_titles}', '{billing_address}', '{shipping_address}' );
+
+		$text_values = array();
+		$html_values = array();
+		foreach ( $values as $placeholder => $value ) {
+			$value                       = (string) $value;
+			$text_values[ $placeholder ] = wp_strip_all_tags( $value );
+			if ( in_array( $placeholder, array( '{billing_address}', '{shipping_address}' ), true ) ) {
+				$value = wp_kses( $value, array( 'br' => array() ) );
+			} elseif ( ! in_array( $placeholder, $html_keys, true ) ) {
+				$value = esc_html( $value );
+			}
+			// Defence in depth: never leave shortcode brackets in substituted data.
+			$html_values[ $placeholder ] = str_replace( array( '[', ']' ), array( '&#91;', '&#93;' ), $value );
+		}
+
+		$subject = wp_strip_all_tags( str_replace( array_keys( $text_values ), $text_values, do_shortcode( (string) $subject ) ) );
+		$heading = wp_strip_all_tags( str_replace( array_keys( $text_values ), $text_values, do_shortcode( (string) $heading ) ) );
+		$content = str_replace( array_keys( $html_values ), $html_values, do_shortcode( (string) $content ) );
+
+		ob_start();
+		wc_get_template( 'emails/email-header.php', array( 'email_heading' => $heading ) );
+		$header = ob_get_clean();
+		ob_start();
+		wc_get_template( 'emails/email-footer.php' );
+		$footer = ob_get_clean();
+
+		return array(
+			'subject' => $subject,
+			'heading' => $heading,
+			'content' => $header . $content . $footer,
+		);
 	}
 
 	/**
@@ -1130,7 +1178,9 @@ class Hooks {
 					$text_color = $status_data['text_color'];
 				}
 			}
-			echo '<style>mark.order-status.status-' . esc_attr( $status ) . ' { color: ' . esc_attr( $text_color ) . '; background-color: ' . esc_attr( $icon_color ) . ' }</style>';
+			$text_color = cos_sanitize_css_color( $text_color, '#000000' );
+			$icon_color = cos_sanitize_css_color( $icon_color, '#999999' );
+			echo '<style>mark.order-status.status-' . esc_attr( sanitize_html_class( $status ) ) . ' { color: ' . esc_attr( $text_color ) . '; background-color: ' . esc_attr( $icon_color ) . ' }</style>';
 		}
 	}
 
@@ -1148,13 +1198,7 @@ class Hooks {
 		global $wpdb;
 		$alg_orders_custom_statuses_array = alg_get_custom_order_statuses_from_cpt();
 		if ( in_array( 'wc-' . $new_status, array_keys( $alg_orders_custom_statuses_array ), true ) ) {
-			$post_id             = $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM $wpdb->postmeta WHERE meta_key='status_slug' AND meta_value=%s LIMIT 1", $new_status ) ); //phpcs:ignore
-			if ( cos_wc_hpos_enabled() ) {
-				$individual_paid_cos = $order->get_meta( 'alg_orders_individual_custom_status_enable_paid' );
-			} else {
-				$individual_paid_cos = get_post_meta( $post_id, 'alg_orders_individual_custom_status_enable_paid', true );
-			}
-			if ( 'yes' === $individual_paid_cos || ( '' === $individual_paid_cos && self::cos_get_yes_no( 'general', 'enable_paid', false ) === 'yes' ) ) {
+			if ( self::cos_is_custom_status_paid( $new_status ) ) {
 				// Add the paid time in the order object to show the the Paid statement.
 				$order->set_date_paid( time() );
 				$order->save();
@@ -1165,7 +1209,7 @@ class Hooks {
 			$custom_order_status = substr( $slug, 3 );
 			if ( $new_status === $custom_order_status ) {
 				$stock_reduced = get_post_meta( $order_id, '_order_stock_reduced', true );
-				$post_id = $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM $wpdb->postmeta WHERE meta_key='status_slug' AND meta_value='%s' LIMIT 1", $custom_order_status ) ); // phpcs:ignore
+				$post_id = $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM $wpdb->postmeta WHERE meta_key='status_slug' AND meta_value=%s LIMIT 1", $custom_order_status ) ); // phpcs:ignore
 				$reduce_stock  = get_post_meta( $post_id, 'reduce_stock', true );
 				if ( 'decrease' === $reduce_stock && 'no' === $stock_reduced ) {
 					wc_maybe_reduce_stock_levels( $order_id );
@@ -1318,7 +1362,11 @@ class Hooks {
 			}
 
 			$font_family = '"Font Awesome 7 Free", "Font Awesome 6 Free", "Font Awesome 5 Free", "FontAwesome"';
-			
+
+			// Only hex colours and hex icon codes may reach the stylesheet (SEC-008).
+			$icon_color = cos_sanitize_css_color( $icon_color, '#999999' );
+			$content    = cos_sanitize_icon_code( $content );
+
 			// Build CSS string.
 			$color_style = ( 'yes' === apply_filters( 'alg_orders_custom_statuses', 'no', 'value_order_list_actions_colored' ) )
 				? ' color: ' . $icon_color . ' !important;' : '';
@@ -1428,21 +1476,39 @@ class Hooks {
 	 * @since 1.4.7
 	 */
 	public function custom_download_access( $data, $order ) {
+		if ( ! $order instanceof \WC_Order ) {
+			return $data;
+		}
 
-		$alg_orders_custom_statuses_array = alg_get_custom_order_statuses_from_cpt();
-		if ( is_array( $alg_orders_custom_statuses_array ) && count( $alg_orders_custom_statuses_array ) > 0 ) {
-			$custom_status = array();
-			foreach ( $alg_orders_custom_statuses_array as $status_slug => $status_name ) {
-				$status_slug2 = 'wc-' === substr( $status_slug, 0, 3 ) ? substr( $status_slug, 3 ) : $status_slug;
-				array_push( $custom_status, $status_slug2 );
-			}
-
-			if ( in_array( $order->get_status(), $custom_status, true ) ) {
-				return true;
-			}
+		// Only custom statuses treated as paid unlock downloads (SEC-005).
+		$status = $order->get_status();
+		if ( array_key_exists( 'wc-' . $status, alg_get_custom_order_statuses_from_cpt() ) && self::cos_is_custom_status_paid( $status ) ) {
+			return true;
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Whether a custom status counts as "paid".
+	 *
+	 * Single source of truth for the paid date and download access: the
+	 * status's own "Mark as paid" flag wins; when it has never been set
+	 * (empty), the global "Mark as paid" setting applies.
+	 *
+	 * @param string $status_slug Status slug, with or without the wc- prefix.
+	 * @return bool
+	 * @since 3.1.0
+	 */
+	public static function cos_is_custom_status_paid( $status_slug ) {
+		global $wpdb;
+		$status_slug = preg_replace( '/^wc-/', '', (string) $status_slug );
+		$post_id     = $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM $wpdb->postmeta WHERE meta_key='status_slug' AND meta_value=%s LIMIT 1", $status_slug ) ); //phpcs:ignore
+		// The paid flag is stored on the custom status post, not on the order.
+		$individual_paid = $post_id ? get_post_meta( $post_id, 'alg_orders_individual_custom_status_enable_paid', true ) : '';
+
+		return 'yes' === $individual_paid
+			|| ( '' === $individual_paid && 'yes' === self::cos_get_yes_no( 'general', 'enable_paid', false ) );
 	}
 
 	/**
@@ -1493,7 +1559,7 @@ class Hooks {
 	public function hook_statuses_icons_css() {
 		global $post;
 
-		if ( ( isset( $post->post_type ) && 'shop_order' === $post->post_type ) || ( isset( $post->post_name ) && 'my-account' === $post->post_name ) || ( isset( $_GET['page'] ) == 'wc-orders' ) ) { //phpcs:ignore
+		if ( ( isset( $post->post_type ) && 'shop_order' === $post->post_type ) || ( isset( $post->post_name ) && 'my-account' === $post->post_name ) || ( isset( $_GET['page'] ) && 'wc-orders' === sanitize_key( wp_unslash( $_GET['page'] ) ) ) ) { //phpcs:ignore
 			$output   = '<style>';
 			$statuses = alg_get_custom_order_statuses_from_cpt( true, true );
 			if ( empty( $statuses ) ) {
@@ -1525,6 +1591,11 @@ class Hooks {
 						$text_color = $status_data['text_color'];
 					}
 				}
+
+				// Only hex colours, hex icon codes and class-safe slugs reach the stylesheet (SEC-008).
+				$text_color = cos_sanitize_css_color( $text_color, '#000000' );
+				$content    = cos_sanitize_icon_code( $content );
+				$status     = sanitize_html_class( $status );
 
 				if ( 'yes' !== self::cos_get_yes_no( 'general', 'enable_column_colored', false ) ) {
 					$text_color = '';
@@ -1601,8 +1672,8 @@ class Hooks {
 				}
 				?>
 				jQuery(function() {
-					jQuery('<option>').val('mark_<?php echo esc_attr( $key ); ?>').text('<?php echo esc_attr__( 'Mark', 'custom-order-statuses-woocommerce' ) . ' ' . esc_attr( $order_status ); ?>').appendTo('select[name="action"]');
-					jQuery('<option>').val('mark_<?php echo esc_attr( $key ); ?>').text('<?php echo esc_attr__( 'Mark', 'custom-order-statuses-woocommerce' ) . ' ' . esc_attr( $order_status ); ?>').appendTo('select[name="action2"]');
+					jQuery('<option>').val(<?php echo wp_json_encode( 'mark_' . $key ); ?>).text(<?php echo wp_json_encode( __( 'Mark', 'custom-order-statuses-woocommerce' ) . ' ' . wp_strip_all_tags( $order_status ) ); ?>).appendTo('select[name="action"]');
+					jQuery('<option>').val(<?php echo wp_json_encode( 'mark_' . $key ); ?>).text(<?php echo wp_json_encode( __( 'Mark', 'custom-order-statuses-woocommerce' ) . ' ' . wp_strip_all_tags( $order_status ) ); ?>).appendTo('select[name="action2"]');
 				});
 				<?php
 			}
