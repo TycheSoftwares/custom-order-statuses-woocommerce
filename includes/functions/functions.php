@@ -260,7 +260,7 @@ if ( ! function_exists( 'cos_sanitize_css_color' ) ) {
 	 * @param mixed  $color   Colour value.
 	 * @param string $default Fallback value.
 	 * @return string
-	 * @since 3.0.3
+	 * @since 3.1.0
 	 */
 	function cos_sanitize_css_color( $color, $default = '' ) {
 		$color = trim( (string) $color );
@@ -274,7 +274,7 @@ if ( ! function_exists( 'cos_sanitize_icon_code' ) ) {
 	 *
 	 * @param mixed $code Icon code.
 	 * @return string
-	 * @since 3.0.3
+	 * @since 3.1.0
 	 */
 	function cos_sanitize_icon_code( $code ) {
 		return substr( preg_replace( '/[^0-9a-fA-F]/', '', (string) $code ), 0, 6 );

@@ -61,7 +61,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
 		 * @var   string
 		 * @since 1.0.0
 		 */
-		public $plugin_version = '3.0.2';
+		public $plugin_version = '3.1.0';
 
         /**
          * Minimum version of WordPress required.
@@ -315,7 +315,7 @@ if ( ! class_exists( __NAMESPACE__ . '\\Custom_Order_Status' ) ) :
         /**
          * Deactivates the plugin when requirements are not met and shows why.
          *
-         * @since 3.0.3
+         * @since 3.1.0
          */
         public static function deactivate() {
             if ( ! current_user_can( 'activate_plugins' ) ) {
