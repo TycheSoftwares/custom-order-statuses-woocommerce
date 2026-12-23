@@ -56,7 +56,7 @@ Custom Order Status for WooCommerce is ideal for stores that want to:
 * Check the [documentation](https://www.tychesoftwares.com/docs/woocommerce-custom-order-status/) for common answers
 * Try the [live demo](https://app.instawp.io/launch?d=v1&t=custom-order-status-for-woocommerce) to see how the plugin works on the storefront.
 
-If you find the plugin useful, a **â­ 5-star rating** is always appreciated â€” it helps other store owners discover the plugin.
+If you find the plugin useful, a **⭐ 5-star rating** is always appreciated — it helps other store owners discover the plugin.
 
 = Looking for More Advanced Features? =
 
@@ -182,7 +182,7 @@ This plugin communicates with our tracking server to send usage data **only** if
 * Update - Compatibility with WooCommerce 10.9.1.
 
 = 2.11.0 - 24/02/2026 =
-Fix â€“ Corrected broken icon code reference link for custom order status icons in settings.
+Fix – Corrected broken icon code reference link for custom order status icons in settings.
 
 = 2.10.0 - 03/02/2026 =
 * Enhancement - Added options to make orders with custom order statuses editable and allow them to be marked as paid.
