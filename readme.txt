@@ -3,7 +3,7 @@ Contributors: tychesoftwares
 Tags: woocommerce, order status, woo commerce, custom status
 Requires at least: 4.4
 Tested up to: 7.1.5
-Stable tag: 3.0.2
+Stable tag: 3.1.0
 Requires PHP: 7.4   
 License: GNU General Public License v3.0
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
@@ -167,7 +167,32 @@ This plugin communicates with our tracking server to send usage data **only** if
 
 == Changelog ==
 
-= 3.0.2 - 24/11/2026
+= 3.1.0 - 29/12/2026 =
+* Security - Shortcodes and HTML entered by customers in order fields (names, addresses, notes) were executed in status-change and admin notification emails. Order values are now escaped and shortcodes run only on the admin-written templates.
+* Security - The legacy status import could be triggered by unauthenticated requests. It now requires the manage_woocommerce capability and a nonce.
+* Security - Any logged-in user could opt the site in to or out of usage tracking. The tracking notice and its actions now require the manage_woocommerce capability.
+* Security - Editors and Authors could edit or trash custom order statuses. The status post type now requires the manage_woocommerce capability.
+* Security - Downloadable files were unlocked for every custom status. Downloads are now allowed only for custom statuses treated as paid (the status's "Mark as paid" option, or the global "Mark as paid" setting when the status has no option set).
+* Security - The custom order status post type was public and queryable on the front end. It is now private.
+* Security - The Twilio auth token and licence key were returned in full by the REST API. They are now masked, and the licence can no longer be changed through the settings endpoint.
+* Security - Status colours and icon codes were printed into CSS without validation. Colours must now be hex values and icon codes hex characters.
+* Security - Hardening: capability check on the deactivation feedback request, BCC email addresses validated before use, bulk-action labels JSON-encoded, and cleaned-up SQL placeholders.
+* Fix - Saving a status from the classic post screen did not create the status slug.
+* Fix - The "Months" interval for scheduled admin emails was 7 x 30 days instead of 30 days. Existing monthly schedules are recalculated on the next settings save.
+* Fix - Scheduled admin emails were not rescheduled correctly when settings changed. Scheduling now uses Action Scheduler recurring actions.
+* Fix - Global status-change emails did not send when the selected statuses were stored without the "wc-" prefix.
+* Fix - The paid date was not set for custom statuses with "Mark as paid" when HPOS was enabled, because the option was read from the order instead of the status.
+* Fix - Translations were loaded too early and from the wrong text domain and path. They now load on init.
+* Fix - {custom_field_*} email placeholders were always empty. They now read the order meta.
+* Fix - Reverting orders on deactivation did not work with HPOS. It now uses wc_get_orders().
+* Fix - A status slug could be changed after creation, leaving orders on an unregistered status. Slugs are now fixed once created and validated for length and duplicates.
+* Fix - The "Mark as paid" option was not saved from the Status Manager, and save errors were not shown.
+* Fix - Missing deactivation handler and requirement notices on unsupported environments.
+* Fix - The admin tyche.js script URL was wrong, and custom status styles did not load on the HPOS orders page.
+* Tweak - Editors and Authors no longer have access to the custom order status list screen. Shop Managers and Administrators keep access.
+* Tweak - Custom order status archive and single URLs on the front end no longer resolve.
+
+= 3.0.2 - 24/11/2026 =
 * Fix - Pending Payment order status filter is incorrectly displayed as “woocommerces” on the WooCommerce Orders page when Legacy Order Data Storage is enabled.
 * Fix - Missing authorization vulnerability in the trash handler allows unauthorized users to change order statuses. Thanks to @kta1kri for reporting this issue.
 

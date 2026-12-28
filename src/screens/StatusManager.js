@@ -149,7 +149,7 @@ function StatusManager({ noticeOperations, noticeUI }) {
             color: status.color || '#000000',
             text_color: status.text_color || '#ffffff',
             reduce_stock: '',  // free: always empty
-            enable_paid: false,
+            enable_paid: !!status.enable_paid,
             user_cancel: false,
             email_enabled: false,
             email_address: '',
@@ -195,7 +195,7 @@ function StatusManager({ noticeOperations, noticeUI }) {
                 color: data.color,
                 text_color: data.text_color,
                 reduce_stock: '',
-                enable_paid: false,
+                enable_paid: !!data.enable_paid,
                 user_cancel: false,
                 email_enabled: false,
                 email_address: '',
@@ -221,7 +221,7 @@ function StatusManager({ noticeOperations, noticeUI }) {
             console.error('Save status error:', error);
             noticeOperations.createNotice({
                 status: 'error',
-                content: __('Failed to save status.', 'custom-order-statuses-woocommerce')
+                content: error?.message || __('Failed to save status.', 'custom-order-statuses-woocommerce')
             });
         } finally {
             setShowLoader(false);

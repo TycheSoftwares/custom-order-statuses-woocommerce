@@ -116,7 +116,7 @@ class Api_Settings extends Api_Base {
 		// Deep-merge: defaults provide structure, saved values override
 		$merged = $this->deep_merge( $defaults, $saved );
 
-		return $this->success( $merged );
+		return $this->success( $this->mask_settings_secrets( $merged ) );
 	}
 
 	/**
@@ -138,12 +138,21 @@ class Api_Settings extends Api_Base {
 			);
 		}
 
+		// The licence is managed only through the /license endpoints (SEC-007).
+		unset( $incoming['license'] );
+
 		// Sanitise before storage
 		$sanitised = $this->sanitize_settings( $incoming );
 
 		// Merge with existing so we never lose unrelated sections
 		$existing = get_option( self::OPTION_KEY, [] );
-		$merged   = $this->smart_merge( $existing, $sanitised );
+
+		// A masked secret sent back by the client means "keep the stored value".
+		if ( isset( $sanitised['sms'] ) && $this->is_masked_secret( $sanitised['sms']['auth_token'] ?? '' ) ) {
+			$sanitised['sms']['auth_token'] = $existing['sms']['auth_token'] ?? '';
+		}
+
+		$merged = $this->smart_merge( $existing, $sanitised );
 
 		update_option( self::OPTION_KEY, $merged, false );
 
@@ -155,7 +164,7 @@ class Api_Settings extends Api_Base {
 		 */
 		do_action( 'cos_pro_settings_saved', $merged, $incoming );
 
-		return $this->success( $merged );
+		return $this->success( $this->mask_settings_secrets( $merged ) );
 	}
 
 	/**

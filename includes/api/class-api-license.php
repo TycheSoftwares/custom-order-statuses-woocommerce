@@ -203,7 +203,7 @@ class Api_License extends Api_Base {
 		$settings = get_option( self::SETTINGS_KEY, [] );
 		$license  = $settings['license'] ?? [];
 		return [
-			'key'              => $license['key']              ?? '',
+			'key'              => $this->mask_secret( $license['key'] ?? '' ),
 			'status'           => $license['status']           ?? 'inactive',
 			'expires'          => $license['expires']          ?? '',
 			'activations_left' => $license['activations_left'] ?? '',
