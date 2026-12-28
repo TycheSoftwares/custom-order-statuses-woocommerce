@@ -200,6 +200,23 @@ if ( ! class_exists( __NAMESPACE__ . '\\CPT' ) ) {
 				'query_var'          => true,
 				'rewrite'            => array( 'slug' => 'custom_order_status' ),
 				'capability_type'    => 'post',
+				'map_meta_cap'       => true,
+				'capabilities'       => array_fill_keys(
+					array(
+						'create_posts',
+						'edit_posts',
+						'edit_others_posts',
+						'edit_published_posts',
+						'edit_private_posts',
+						'publish_posts',
+						'read_private_posts',
+						'delete_posts',
+						'delete_others_posts',
+						'delete_published_posts',
+						'delete_private_posts',
+					),
+					'manage_woocommerce'
+				),
 				'has_archive'        => true,
 				'hierarchical'       => false,
 				'menu_position'      => null,
